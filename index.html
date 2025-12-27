@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 2048</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #222; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            pointer-events: none;
+            z-index: 10;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 20px;
+            border-radius: 12px;
+            backdrop-filter: blur(8px);
+            width: auto;
+            min-width: 200px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        h1 { margin: 0; font-size: 2em; letter-spacing: 2px; text-transform: uppercase; color: #f67c5f; text-align: center; }
+        p { font-size: 1.2em; color: #eee; margin: 10px 0; text-align: center; }
+        .controls { font-size: 0.85em; line-height: 1.5; color: #ccc; border-top: 1px solid #555; padding-top: 10px; margin-top: 10px; }
+        .key { display: inline-block; padding: 1px 5px; background: #555; border-radius: 3px; color: #fff; font-family: monospace; font-weight: bold; border-bottom: 2px solid #333; }
+        #score-display { font-weight: bold; color: #f1c40f; font-size: 1.3em; }
+        
+        #game-over {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.95);
+            color: #333;
+            padding: 40px;
+            text-align: center;
+            border-radius: 10px;
+            z-index: 20;
+            box-shadow: 0 0 50px rgba(0,0,0,0.6);
+        }
+        button {
+            background: #f67c5f;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 1.2em;
+            cursor: pointer;
+            border-radius: 5px;
+            margin-top: 10px;
+            transition: background 0.2s;
+        }
+        button:hover { background: #ed5f3b; }
+    </style>
+    <!-- Load Three.js from CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="info">
+        <h1>2048 3D</h1>
+        <p>Score: <span id="score-display">0</span></p>
+
+        <div class="controls">
+            <span class="key">ARROWS</span> : Up / Down / Left / Right<br>
+            <span class="key">W</span> / <span class="key">S</span> : Forward / Back<br>
+            <span class="key">MOUSE</span> : Rotate View
+        </div>
+    </div>
+
+    <div id="game-over">
+        <h2 style="margin-top:0">Game Over!</h2>
+        <p>Final Score: <span id="final-score">0</span></p>
+        <button onclick="restartGame()">Try Again</button>
+    </div>
+
+<script>
+/**
+ * 3D 2048 GAME LOGIC
+ */
+const SIZE = 3; 
+let grid = [];
+let score = 0;
+let gameOver = false;
+
+function initGrid() {
+    grid = [];
+    score = 0;
+    gameOver = false;
+    document.getElementById('game-over').style.display = 'none';
+    for(let x=0; x<SIZE; x++) {
+        grid[x] = [];
+        for(let y=0; y<SIZE; y++) {
+            grid[x][y] = [];
+            for(let z=0; z<SIZE; z++) grid[x][y][z] = 0;
+        }
+    }
+    addNewTile();
+    addNewTile();
+    updateScore();
+}
+
+function addNewTile() {
+    let empty = [];
+    for(let x=0; x<SIZE; x++)
+        for(let y=0; y<SIZE; y++)
+            for(let z=0; z<SIZE; z++)
+                if(grid[x][y][z] === 0) empty.push({x,y,z});
+
+    if(empty.length > 0) {
+        let spot = empty[Math.floor(Math.random() * empty.length)];
+        grid[spot.x][spot.y][spot.z] = Math.random() < 0.9 ? 2 : 4;
+    }
+}
+
+function move(dx, dy, dz) {
+    if(gameOver) return;
+
+    let moved = false;
+    let xSteps = [], ySteps = [], zSteps = [];
+    
+    for(let i=0; i<SIZE; i++) {
+        xSteps.push(dx === 1 ? SIZE - 1 - i : i);
+        ySteps.push(dy === 1 ? SIZE - 1 - i : i);
+        zSteps.push(dz === 1 ? SIZE - 1 - i : i);
+    }
+
+    let merged = [];
+    for(let x=0; x<SIZE; x++) { merged[x]=[]; for(let y=0; y<SIZE; y++) { merged[x][y]=[]; for(let z=0; z<SIZE; z++) merged[x][y][z]=false; }}
+
+    xSteps.forEach(x => {
+        ySteps.forEach(y => {
+            zSteps.forEach(z => {
+                if(grid[x][y][z] === 0) return;
+                let val = grid[x][y][z];
+                let cx = x, cy = y, cz = z;
+
+                while(true) {
+                    let nx = cx + dx;
+                    let ny = cy + dy;
+                    let nz = cz + dz;
+                    if(nx < 0 || nx >= SIZE || ny < 0 || ny >= SIZE || nz < 0 || nz >= SIZE) break;
+                    let nextVal = grid[nx][ny][nz];
+
+                    if(nextVal === 0) {
+                        grid[nx][ny][nz] = val;
+                        grid[cx][cy][cz] = 0;
+                        cx = nx; cy = ny; cz = nz;
+                        moved = true;
+                    } else if(nextVal === val && !merged[nx][ny][nz]) {
+                        grid[nx][ny][nz] *= 2;
+                        grid[cx][cy][cz] = 0;
+                        merged[nx][ny][nz] = true;
+                        score += grid[nx][ny][nz];
+                        moved = true;
+                        break;
+                    } else {
+                        break;
+                    }
+                }
+            });
+        });
+    });
+
+    if(moved) {
+        addNewTile();
+        updateScore();
+        renderGrid();
+        checkGameOver();
+    }
+}
+
+function checkGameOver() {
+    for(let x=0; x<SIZE; x++) for(let y=0; y<SIZE; y++) for(let z=0; z<SIZE; z++) if(grid[x][y][z] === 0) return;
+    const directions = [[1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1]];
+    for(let x=0; x<SIZE; x++) {
+        for(let y=0; y<SIZE; y++) {
+            for(let z=0; z<SIZE; z++) {
+                let val = grid[x][y][z];
+                for(let d of directions) {
+                    let nx = x + d[0], ny = y + d[1], nz = z + d[2];
+                    if(nx>=0 && nx<SIZE && ny>=0 && ny<SIZE && nz>=0 && nz<SIZE) {
+                        if(grid[nx][ny][nz] === val) return;
+                    }
+                }
+            }
+        }
+    }
+    gameOver = true;
+    document.getElementById('final-score').innerText = score;
+    document.getElementById('game-over').style.display = 'block';
+}
+
+function updateScore() {
+    document.getElementById('score-display').innerText = score;
+}
+
+function restartGame() {
+    initGrid();
+    renderGrid();
+}
+
+/**
+ * MAIN SCENE (GAMEPLAY)
+ */
+let scene, camera, renderer;
+let cubes = [];
+let group;
+let axisLabels = {}; // Stores the sprite objects
+
+// Stores the current 1-to-1 mapping of inputs to local axes
+let axisMap = {
+    horizontal: { axis: 'x', sign: 1 },
+    vertical: { axis: 'y', sign: 1 },
+    depth: { axis: 'z', sign: 1 }
+};
+
+function initThree() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x222222);
+
+    camera = new THREE.PerspectiveCamera(45, window.innerWidth/window.innerHeight, 0.1, 1000);
+    camera.position.set(6, 5, 8); 
+    camera.lookAt(0, 0, 0);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(10, 20, 10);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+    
+    const backLight = new THREE.PointLight(0xffffff, 0.3);
+    backLight.position.set(-10, -10, -10);
+    scene.add(backLight);
+
+    group = new THREE.Group();
+    scene.add(group);
+
+    const geometry = new THREE.BoxGeometry(SIZE, SIZE, SIZE);
+    const edges = new THREE.EdgesGeometry(geometry);
+    const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x555555 }));
+    group.add(line);
+    
+    // Add Main Axes
+    initMainAxes();
+
+    renderGrid();
+    animate();
+}
+
+function initMainAxes() {
+    // Gap start: slightly larger than half the grid size (1.5)
+    // End: how long the axes should look
+    const start = 1.6;
+    const end = 3.5;
+    
+    const makeLine = (p1, p2, color) => {
+        const geo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+        const mat = new THREE.LineBasicMaterial({ color: color, linewidth: 2 });
+        return new THREE.Line(geo, mat);
+    };
+
+    // X Axis (Red) - Split into positive and negative segments
+    group.add(makeLine(new THREE.Vector3(start,0,0), new THREE.Vector3(end,0,0), 0xff4444));
+    group.add(makeLine(new THREE.Vector3(-start,0,0), new THREE.Vector3(-end,0,0), 0xff4444));
+
+    // Y Axis (Green)
+    group.add(makeLine(new THREE.Vector3(0,start,0), new THREE.Vector3(0,end,0), 0x44ff44));
+    group.add(makeLine(new THREE.Vector3(0,-start,0), new THREE.Vector3(0,-end,0), 0x44ff44));
+
+    // Z Axis (Blue)
+    group.add(makeLine(new THREE.Vector3(0,0,start), new THREE.Vector3(0,0,end), 0x4444ff));
+    group.add(makeLine(new THREE.Vector3(0,0,-start), new THREE.Vector3(0,0,-end), 0x4444ff));
+
+    // Create Labels
+    // We create them once and hide/move them based on mapping
+    const labels = [
+        { key: 'up', char: '↑' },
+        { key: 'down', char: '↓' },
+        { key: 'left', char: '←' },
+        { key: 'right', char: '→' },
+        { key: 'w', char: 'W' },
+        { key: 's', char: 'S' }
+    ];
+
+    labels.forEach(def => {
+        const texture = createLabelTexture(def.char);
+        const mat = new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false });
+        const sprite = new THREE.Sprite(mat);
+        sprite.scale.set(1.2, 1.2, 1.2); 
+        sprite.renderOrder = 999;
+        axisLabels[def.key] = sprite;
+        group.add(sprite);
+    });
+}
+
+function updateInputMapping() {
+    // 1. Get Local Axes vectors transformed into View Space
+    // group.matrixWorld is up to date inside animate loop usually, but force update to be safe
+    group.updateMatrixWorld();
+    
+    const m = new THREE.Matrix4().extractRotation(group.matrixWorld);
+    
+    // Get the local X, Y, Z axis vectors in World Space
+    const vX = new THREE.Vector3(1,0,0).applyMatrix4(m);
+    const vY = new THREE.Vector3(0,1,0).applyMatrix4(m);
+    const vZ = new THREE.Vector3(0,0,1).applyMatrix4(m);
+
+    // Project into Camera Space (Apply Camera View Matrix)
+    // Camera View Matrix is inverse of Camera World Matrix
+    // Actually simpler: just apply camera.quaternion.invert() 
+    const qCamInv = camera.quaternion.clone().invert();
+    vX.applyQuaternion(qCamInv);
+    vY.applyQuaternion(qCamInv);
+    vZ.applyQuaternion(qCamInv);
+
+    // In ThreeJS Camera Space:
+    // +X is Right
+    // +Y is Up
+    // +Z is Towards Viewer (Out of screen) if we consider standard GL coords, 
+    // but ThreeJS lookAt sets -Z as forward. 
+    // Let's rely on standard logic: x=horizontal, y=vertical, z=depth.
+
+    let pool = [
+        { id: 'x', vec: vX },
+        { id: 'y', vec: vY },
+        { id: 'z', vec: vZ }
+    ];
+
+    // Algorithm: Greedy allocation based on absolute dot product strength.
+    
+    // 1. Find Best Horizontal (Closest to Camera X-axis)
+    // Sort pool by absolute X component in camera space
+    pool.sort((a,b) => Math.abs(b.vec.x) - Math.abs(a.vec.x));
+    let bestH = pool.shift(); // Takes the best, removes from pool
+
+    // 2. Find Best Vertical (Closest to Camera Y-axis) from remaining
+    pool.sort((a,b) => Math.abs(b.vec.y) - Math.abs(a.vec.y));
+    let bestV = pool.shift();
+
+    // 3. Last one is Depth
+    let bestD = pool[0];
+
+    // Update global map
+    // sign: if vec.x is positive, then +LocalAxis corresponds to +ScreenRight
+    axisMap.horizontal = { axis: bestH.id, sign: Math.sign(bestH.vec.x) };
+    axisMap.vertical   = { axis: bestV.id, sign: Math.sign(bestV.vec.y) };
+    
+    // For Depth: In view space, usually +Z is out of screen.
+    // 'S' moves "Back" (towards user, +Z). 'W' moves "Forward" (away, -Z).
+    // So if vec.z is positive, +LocalAxis corresponds to 'S'.
+    axisMap.depth      = { axis: bestD.id, sign: Math.sign(bestD.vec.z) };
+}
+
+
+function updateAxisLabels() {
+    updateInputMapping();
+    
+    const dist = 3.8; // Distance from center
+
+    // Helper to get vector for axis ID
+    const getVec = (axisId, sign) => {
+        let v = new THREE.Vector3();
+        if(axisId === 'x') v.set(sign * dist, 0, 0);
+        if(axisId === 'y') v.set(0, sign * dist, 0);
+        if(axisId === 'z') v.set(0, 0, sign * dist);
+        return v;
+    };
+
+    // Horizontal Map (Left/Right)
+    const h = axisMap.horizontal;
+    // If sign is 1: +Local is Right, -Local is Left
+    axisLabels['right'].position.copy(getVec(h.axis, h.sign));
+    axisLabels['left'].position.copy(getVec(h.axis, -h.sign));
+
+    // Vertical Map (Up/Down)
+    const v = axisMap.vertical;
+    axisLabels['up'].position.copy(getVec(v.axis, v.sign));
+    axisLabels['down'].position.copy(getVec(v.axis, -v.sign));
+
+    // Depth Map (W/S)
+    const d = axisMap.depth;
+    // If sign is 1: +Local is S (Towards), -Local is W (Away)
+    axisLabels['s'].position.copy(getVec(d.axis, d.sign));
+    axisLabels['w'].position.copy(getVec(d.axis, -d.sign));
+}
+
+function createTexture(number) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = getColor(number);
+    ctx.fillRect(0, 0, 256, 256);
+    const fontSize = number > 1000 ? 80 : (number > 100 ? 100 : 120);
+    ctx.font = `bold ${fontSize}px Arial`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = number > 4 ? '#f9f6f2' : '#776e65'; 
+    ctx.fillText(number, 128, 128);
+    ctx.strokeStyle = 'rgba(0,0,0,0.1)';
+    ctx.lineWidth = 20;
+    ctx.strokeRect(0,0,256,256);
+    return new THREE.CanvasTexture(canvas);
+}
+
+function createLabelTexture(text) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    // Transparent background
+    ctx.font = 'bold 90px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = 'black';
+    ctx.shadowBlur = 6;
+    ctx.lineWidth = 4;
+    ctx.strokeText(text, 64, 64);
+    ctx.fillText(text, 64, 64);
+    return new THREE.CanvasTexture(canvas);
+}
+
+function getColor(val) {
+    const colors = { 2: '#eee4da', 4: '#ede0c8', 8: '#f2b179', 16: '#f59563', 32: '#f67c5f', 64: '#f65e3b', 128: '#edcf72', 256: '#edcc61', 512: '#edc850', 1024: '#edc53f', 2048: '#edc22e' };
+    return colors[val] || '#3c3a32';
+}
+
+function renderGrid() {
+    cubes.forEach(c => { group.remove(c); c.geometry.dispose(); c.material.dispose(); });
+    cubes = [];
+    const offset = (SIZE - 1) / 2;
+    for(let x=0; x<SIZE; x++) {
+        for(let y=0; y<SIZE; y++) {
+            for(let z=0; z<SIZE; z++) {
+                let val = grid[x][y][z];
+                if(val !== 0) {
+                    const geometry = new THREE.BoxGeometry(0.9, 0.9, 0.9);
+                    const material = new THREE.MeshLambertMaterial({ map: createTexture(val) });
+                    const cube = new THREE.Mesh(geometry, material);
+                    cube.position.set(x - offset, y - offset, z - offset);
+                    group.add(cube);
+                    cubes.push(cube);
+                }
+            }
+        }
+    }
+}
+
+/**
+ * INTERACTION & ANIMATION
+ */
+let isDragging = false;
+let previousMousePosition = { x: 0, y: 0 };
+let targetRotationX = 0;
+let targetRotationY = 0;
+
+document.addEventListener('mousedown', (e) => { isDragging = true; previousMousePosition = { x: e.clientX, y: e.clientY }; });
+document.addEventListener('mouseup', () => isDragging = false);
+document.addEventListener('mousemove', (e) => {
+    if(isDragging) {
+        const deltaMove = { x: e.clientX - previousMousePosition.x, y: e.clientY - previousMousePosition.y };
+        targetRotationY += deltaMove.x * 0.005;
+        targetRotationX += deltaMove.y * 0.005;
+        previousMousePosition = { x: e.clientX, y: e.clientY };
+    }
+});
+
+// Input Handling
+document.addEventListener('keydown', (e) => {
+    if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].indexOf(e.code) > -1) e.preventDefault();
+    if(gameOver) return;
+
+    // Use the GLOBAL MAPPING calculated in updateInputMapping
+    // This ensures we move exactly in the direction indicated by the labels.
+    
+    // Helper to trigger move
+    const triggerMove = (mappingObj, dirSign) => {
+        let dx=0, dy=0, dz=0;
+        let finalSign = mappingObj.sign * dirSign; // e.g. Left is -1 * sign
+        
+        if(mappingObj.axis === 'x') dx = finalSign;
+        if(mappingObj.axis === 'y') dy = finalSign;
+        if(mappingObj.axis === 'z') dz = finalSign;
+        
+        move(dx, dy, dz);
+    };
+
+    const key = e.key.toLowerCase();
+
+    if (key === 'arrowright') triggerMove(axisMap.horizontal, 1);
+    else if (key === 'arrowleft') triggerMove(axisMap.horizontal, -1);
+    else if (key === 'arrowup') triggerMove(axisMap.vertical, 1);
+    else if (key === 'arrowdown') triggerMove(axisMap.vertical, -1);
+    else if (key === 's') triggerMove(axisMap.depth, 1); // Towards
+    else if (key === 'w') triggerMove(axisMap.depth, -1); // Away
+
+});
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+function animate() {
+    requestAnimationFrame(animate);
+
+    // Apply rotation smoothing
+    group.rotation.y += (targetRotationY - group.rotation.y) * 0.1;
+    group.rotation.x += (targetRotationX - group.rotation.x) * 0.1;
+
+    // Update labels dynamic positions
+    updateAxisLabels();
+
+    renderer.render(scene, camera);
+}
+
+initGrid();
+initThree();
+
+</script>
+</body>
+</html>
